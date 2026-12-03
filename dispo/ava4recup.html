@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Avaliação de Recuperação — 4º Bimestre | EETEPA Xinguara</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .toast { animation: slideIn 0.3s ease; }
+    @keyframes slideIn {
+      from { transform: translateY(100%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @media (min-width: 640px) {
+      .toast { animation-name: slideInRight; }
+      @keyframes slideInRight {
+        from { transform: translateX(100%); opacity: 0; }
+        to { transform: translateX(0); opacity: 1; }
+      }
+    }
+    .option-card { transition: all 0.15s ease; }
+    .option-card:hover { background-color: #f8fafc; border-color: #93c5fd; }
+    .option-card.selected { background-color: #eff6ff; border-color: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
+    .option-card.correct { background-color: #dcfce7; border-color: #16a34a; }
+    .option-card.wrong { background-color: #fee2e2; border-color: #dc2626; }
+    .scroll-thin::-webkit-scrollbar { height: 4px; width: 4px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .loading-overlay {
+      position: absolute; inset: 0; background: rgba(255,255,255,0.75);
+      display: flex; align-items: center; justify-content: center; z-index: 10;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen pb-16 sm:pb-8">
+
+  <div id="config-banner" class="hidden bg-red-600 text-white text-center text-sm py-2 px-4">
+    Configure o config.js com URL e key do Supabase
+  </div>
+
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-lg">
+    <div class="max-w-5xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="bg-blue-500 p-1.5 sm:p-2 rounded-lg shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-base sm:text-xl font-bold truncate">EETEPA Xinguara — Recuperação 4º Bimestre</h1>
+            <p id="db-status" class="text-slate-400 text-[11px] sm:text-sm">Conectando ao banco…</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <span class="hidden sm:inline px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-medium">Supabase</span>
+          <button type="button" onclick="toggleSqlModal()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px] sm:text-xs font-medium transition" title="Ver SQL da tabela">SQL</button>
+          <button type="button" onclick="reloadResultados()" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 active:bg-slate-500 rounded-lg text-[11px] sm:text-xs font-medium transition" title="Recarregar dados">↻</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="bg-white border-b border-slate-200 sticky top-[52px] sm:top-[68px] z-30 shadow-sm">
+    <div class="max-w-5xl mx-auto px-2 sm:px-4">
+      <div class="flex gap-1 overflow-x-auto scroll-thin py-2">
+        <button type="button" onclick="switchTab('prova')" id="tab-prova" class="tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-blue-600 text-white whitespace-nowrap shrink-0">Avaliação (Aluno)</button>
+        <button type="button" onclick="switchTab('resultados')" id="tab-resultados" class="tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0">Resultados Salvos</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-5xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
+
+    <!-- ==================== ABA PROVA ==================== -->
+    <section id="view-prova" class="space-y-4 sm:space-y-6">
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+          <div>
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold mb-1">Desenvolvimento de Sistemas</span>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-800">Avaliação de Recuperação — Banco de Dados (SQL)</h2>
+          </div>
+          <div class="text-xs sm:text-sm text-slate-500">
+            10 questões objetivas · 1,0 ponto cada
+          </div>
+        </div>
+
+        <form id="exam-form" onsubmit="submitExam(event)" class="mt-4 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-sm font-medium text-slate-700 mb-1">Nome Completo do(a) Aluno(a) *</label>
+              <input type="text" id="aluno-nome" name="aluno_nome" required placeholder="Digite seu nome completo..." class="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">Turma *</label>
+              <input type="text" id="aluno-turma" name="turma" required value="Desenvolvimento de Sistemas" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+            </div>
+          </div>
+
+          <div id="result-banner" class="hidden rounded-xl p-4 border"></div>
+
+          <div id="questions-container" class="space-y-4 pt-2"></div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p class="text-xs sm:text-sm text-slate-500" id="progress-text">0 de 10 questões respondidas</p>
+            <div class="flex gap-2 w-full sm:w-auto">
+              <button type="button" onclick="resetExam()" class="flex-1 sm:flex-none px-4 py-2.5 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 transition">Limpar</button>
+              <button type="submit" id="btn-submit" class="flex-1 sm:flex-none px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-lg text-sm font-semibold transition">Finalizar e Enviar</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== ABA RESULTADOS ==================== -->
+    <section id="view-resultados" class="hidden space-y-4 sm:space-y-6">
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
+        <div class="bg-white rounded-xl p-3 sm:p-4 shadow-sm border border-slate-200">
+          <p class="text-slate-500 text-[11px] sm:text-sm">Entregas</p>
+          <p class="text-xl sm:text-2xl font-bold text-slate-800" id="stat-total">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-3 sm:p-4 shadow-sm border border-slate-200">
+          <p class="text-slate-500 text-[11px] sm:text-sm">Aprovados (≥ 6,0)</p>
+          <p class="text-xl sm:text-2xl font-bold text-green-600" id="stat-aprovados">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-3 sm:p-4 shadow-sm border border-slate-200">
+          <p class="text-slate-500 text-[11px] sm:text-sm">Abaixo da Média</p>
+          <p class="text-xl sm:text-2xl font-bold text-red-600" id="stat-reprovados">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-3 sm:p-4 shadow-sm border border-slate-200">
+          <p class="text-slate-500 text-[11px] sm:text-sm">Média Geral</p>
+          <p class="text-xl sm:text-2xl font-bold text-blue-600" id="stat-media">0,0</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4">
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <div class="relative flex-1">
+            <input type="text" id="search-input" placeholder="Buscar por nome do aluno ou turma..." class="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" oninput="filterResultados()" />
+            <svg class="absolute left-3 top-3 h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          </div>
+          <button type="button" onclick="exportCSV()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium transition flex items-center justify-center gap-1.5">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <span>Exportar CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden relative">
+        <div id="loading" class="loading-overlay hidden">
+          <div class="flex flex-col items-center gap-2">
+            <div class="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+            <span class="text-sm text-slate-500">Carregando...</span>
+          </div>
+        </div>
+
+        <div class="hidden md:block overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Aluno</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Turma</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Acertos</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Nota</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Data/Hora</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+
+        <div id="cards-body" class="md:hidden divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal SQL de Criação da Tabela -->
+  <div id="sql-modal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black/50" onclick="toggleSqlModal()"></div>
+    <div class="absolute inset-0 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden relative">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="font-semibold text-slate-800">Script SQL — Tabela no Supabase</h3>
+          <button type="button" onclick="toggleSqlModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+        </div>
+        <div class="p-5 space-y-3">
+          <p class="text-xs sm:text-sm text-slate-600">Execute este comando no <strong>SQL Editor</strong> do seu projeto Supabase para criar a tabela usada por esta avaliação:</p>
+          <pre id="sql-snippet" class="bg-slate-900 text-emerald-300 p-4 rounded-xl text-xs overflow-x-auto leading-relaxed">CREATE TABLE avaliacoes_recuperacao_4bim (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  aluno_nome TEXT NOT NULL,
+  turma TEXT NOT NULL,
+  acertos INTEGER NOT NULL,
+  total_questoes INTEGER NOT NULL DEFAULT 10,
+  nota NUMERIC(4,2) NOT NULL,
+  respostas JSONB,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+ALTER TABLE avaliacoes_recuperacao_4bim ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Permitir leitura e insercao publica"
+ON avaliacoes_recuperacao_4bim
+FOR ALL
+USING (true)
+WITH CHECK (true);</pre>
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="copySqlSnippet()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs sm:text-sm font-medium">Copiar SQL</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-50 space-y-2 sm:max-w-sm"></div>
+
+  <script>
+    // ==================== SUPABASE (mesmo padrão do anymap2) ====================
+    const TABELA_AVALIACOES = 'avaliacoes_recuperacao_4bim';
+    let supabaseClient = null;
+    try {
+      if (window.SUPABASE_CONFIG?.url && window.SUPABASE_CONFIG?.key) {
+        supabaseClient = supabase.createClient(window.SUPABASE_CONFIG.url, window.SUPABASE_CONFIG.key);
+      }
+    } catch (e) {
+      console.warn("Supabase init:", e);
+    }
+
+    function setDbStatus(texto) {
+      const el = document.getElementById("db-status");
+      if (el) el.textContent = texto;
+    }
+
+    function exigirBanco() {
+      if (!supabaseClient) {
+        setDbStatus("Configure o config.js com URL e key do Supabase");
+        showToast("Banco não configurado (config.js)", "error");
+        return false;
+      }
+      return true;
+    }
+
+    // ==================== QUESTÕES DA AVALIAÇÃO ====================
+    const QUESTOES = [
+      {
+        numero: 1,
+        enunciado: "Qual comando SQL é utilizado para criar uma nova tabela?",
+        alternativas: {
+          A: "CREATE TABLE",
+          B: "NEW TABLE",
+          C: "MAKE TABLE",
+          D: "INSERT TABLE",
+          E: "BUILD TABLE"
+        },
+        correta: "A"
+      },
+      {
+        numero: 2,
+        enunciado: "Para consultar todos os campos de todos os registros da tabela clientes, qual comando está correto?",
+        alternativas: {
+          A: "SELECT clientes;",
+          B: "GET * FROM clientes;",
+          C: "SELECT ALL clientes;",
+          D: "SHOW clientes *;",
+          E: "SELECT * FROM clientes;"
+        },
+        correta: "E"
+      },
+      {
+        numero: 3,
+        enunciado: "Qual comando SQL é utilizado para inserir novos registros em uma tabela?",
+        alternativas: {
+          A: "ADD",
+          B: "INSERT INTO",
+          C: "CREATE ROW",
+          D: "NEW INTO",
+          E: "PUT DATA"
+        },
+        correta: "B"
+      },
+      {
+        numero: 4,
+        enunciado: "Qual palavra-chave SQL é utilizada para modificar registros existentes?",
+        alternativas: {
+          A: "CHANGE",
+          B: "MODIFY",
+          C: "ALTER",
+          D: "UPDATE",
+          E: "EDIT"
+        },
+        correta: "D"
+      },
+      {
+        numero: 5,
+        enunciado: "Qual cláusula é normalmente utilizada para estabelecer uma condição em uma consulta SQL?",
+        alternativas: {
+          A: "WHERE",
+          B: "WHEN",
+          C: "IF",
+          D: "CONDITION",
+          E: "FILTER"
+        },
+        correta: "A"
+      },
+      {
+        numero: 6,
+        enunciado: "Qual consulta retorna somente os alunos cujo nome é \"Ana\"?",
+        alternativas: {
+          A: "SELECT * FROM alunos IF nome = 'Ana';",
+          B: "SELECT FROM alunos WHERE nome = 'Ana';",
+          C: "SEARCH * FROM alunos WHERE nome = 'Ana';",
+          D: "SELECT alunos WHERE nome IS 'Ana';",
+          E: "GET * FROM alunos WHERE nome = Ana;"
+        },
+        correta: "B"
+      },
+      {
+        numero: 7,
+        enunciado: "Em SQL, o que representa uma chave primária (PRIMARY KEY)?",
+        alternativas: {
+          A: "Um campo que pode conter valores repetidos obrigatoriamente.",
+          B: "Um campo utilizado somente para armazenar textos.",
+          C: "Um comando para excluir registros.",
+          D: "Um campo que identifica de forma única cada registro da tabela.",
+          E: "Um campo utilizado exclusivamente para armazenar datas."
+        },
+        correta: "D"
+      },
+      {
+        numero: 8,
+        enunciado: "Qual consulta retorna apenas as colunas nome e idade da tabela alunos?",
+        alternativas: {
+          A: "SELECT nome, idade FROM alunos;",
+          B: "SELECT * nome, idade FROM alunos;",
+          C: "GET nome AND idade FROM alunos;",
+          D: "SELECT alunos.nome idade;",
+          E: "SHOW nome + idade FROM alunos;"
+        },
+        correta: "A"
+      },
+      {
+        numero: 9,
+        enunciado: "O que significa VARCHAR(100) em uma definição de tabela?",
+        alternativas: {
+          A: "Um campo numérico inteiro com até 100 dígitos.",
+          B: "Um campo de texto de tamanho variável com limite máximo de 100 caracteres.",
+          C: "Um campo de data e hora formatado em 100 posições.",
+          D: "Um campo booleano que aceita até 100 valores verdadeiro/falso.",
+          E: "Um campo de texto fixo que sempre ocupa exatamente 100 bytes na memória."
+        },
+        correta: "B"
+      },
+      {
+        numero: 10,
+        enunciado: "Qual comando SQL é utilizado para remover registros existentes de uma tabela (geralmente acompanhado de uma cláusula WHERE)?",
+        alternativas: {
+          A: "REMOVE FROM",
+          B: "DROP ROW",
+          C: "DELETE FROM",
+          D: "ERASE INTO",
+          E: "CLEAR TABLE"
+        },
+        correta: "C"
+      }
+    ];
+
+    // ==================== ESTADO & UTILITÁRIOS ====================
+    let respostasAluno = {};
+    let provaFinalizada = false;
+    let cacheResultados = [];
+    let filteredResultados = [];
+
+    function esc(str) {
+      if (str == null) return '';
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function showToast(msg, type) {
+      type = type || 'success';
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const toast = document.createElement('div');
+      const bg = type === 'success' ? 'bg-green-600' : 'bg-red-600';
+      toast.className = 'toast ' + bg + ' text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2';
+      toast.innerHTML = '<span>' + (type === 'success' ? '✓' : '✕') + '</span><span>' + esc(msg) + '</span>';
+      container.appendChild(toast);
+      setTimeout(function() {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s';
+        setTimeout(function() { if (toast.parentNode) toast.remove(); }, 300);
+      }, 3000);
+    }
+
+    function setLoading(on) {
+      const el = document.getElementById('loading');
+      if (el) el.classList.toggle('hidden', !on);
+    }
+
+    // ==================== RENDERIZAÇÃO DA PROVA ====================
+    function renderQuestoes() {
+      const container = document.getElementById('questions-container');
+      if (!container) return;
+
+      container.innerHTML = QUESTOES.map(function(q) {
+        const marcada = respostasAluno[q.numero] || null;
+        const letras = Object.keys(q.alternativas);
+
+        const opcoesHtml = letras.map(function(letra) {
+          let cls = 'option-card border border-slate-200 rounded-xl p-3 flex items-start gap-3 cursor-pointer';
+          if (provaFinalizada) {
+            if (letra === q.correta) {
+              cls += ' correct';
+            } else if (marcada === letra && letra !== q.correta) {
+              cls += ' wrong';
+            }
+          } else if (marcada === letra) {
+            cls += ' selected';
+          }
+
+          return '<label class="' + cls + '" onclick="selecionarAlternativa(' + q.numero + ', \'' + letra + '\')">' +
+            '<input type="radio" name="q_' + q.numero + '" value="' + letra + '" ' + (marcada === letra ? 'checked' : '') + ' ' + (provaFinalizada ? 'disabled' : '') + ' class="mt-0.5 accent-blue-600" />' +
+            '<span class="text-xs sm:text-sm text-slate-700"><strong class="font-semibold text-slate-900">' + letra + ')</strong> ' + esc(q.alternativas[letra]) + '</span>' +
+          '</label>';
+        }).join('');
+
+        return '<div class="bg-slate-50/70 border border-slate-200 rounded-xl p-4 sm:p-5">' +
+          '<p class="font-semibold text-sm sm:text-base text-slate-800 mb-3"><span class="text-blue-600">' + q.numero + '.</span> ' + esc(q.enunciado) + '</p>' +
+          '<div class="space-y-2">' + opcoesHtml + '</div>' +
+        '</div>';
+      }).join('');
+
+      updateProgress();
+    }
+
+    function selecionarAlternativa(numero, letra) {
+      if (provaFinalizada) return;
+      respostasAluno[numero] = letra;
+      renderQuestoes();
+    }
+
+    function updateProgress() {
+      const respondidas = Object.keys(respostasAluno).length;
+      const el = document.getElementById('progress-text');
+      if (el) el.textContent = respondidas + ' de ' + QUESTOES.length + ' questões respondidas';
+    }
+
+    function resetExam() {
+      if (provaFinalizada && !confirm('Deseja iniciar uma nova tentativa?')) return;
+      respostasAluno = {};
+      provaFinalizada = false;
+      const form = document.getElementById('exam-form');
+      if (form) form.reset();
+      const turmaEl = document.getElementById('aluno-turma');
+      if (turmaEl) turmaEl.value = 'Desenvolvimento de Sistemas';
+      const banner = document.getElementById('result-banner');
+      if (banner) banner.classList.add('hidden');
+      const btn = document.getElementById('btn-submit');
+      if (btn) { btn.disabled = false; btn.textContent = 'Finalizar e Enviar'; }
+      renderQuestoes();
+    }
+
+    // ==================== ENVIO E GRAVAÇÃO NO SUPABASE ====================
+    async function submitExam(e) {
+      e.preventDefault();
+      if (provaFinalizada) return;
+
+      const nome = document.getElementById('aluno-nome').value.trim();
+      const turma = document.getElementById('aluno-turma').value.trim();
+
+      if (!nome) {
+        showToast('Informe o nome do aluno.', 'error');
+        return;
+      }
+
+      if (Object.keys(respostasAluno).length < QUESTOES.length) {
+        showToast('Responda todas as 10 questões antes de enviar.', 'error');
+        return;
+      }
+
+      let acertos = 0;
+      const detalhes = {};
+      QUESTOES.forEach(function(q) {
+        const resp = respostasAluno[q.numero];
+        const acertou = resp === q.correta;
+        if (acertou) acertos++;
+        detalhes['q' + q.numero] = { marcada: resp, correta: q.correta, acertou: acertou };
+      });
+
+      const nota = Number(((acertos / QUESTOES.length) * 10).toFixed(2));
+      const payload = {
+        aluno_nome: nome,
+        turma: turma,
+        acertos: acertos,
+        total_questoes: QUESTOES.length,
+        nota: nota,
+        respostas: detalhes
+      };
+
+      const btn = document.getElementById('btn-submit');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+
+      let salvoNoBanco = false;
+      if (exigirBanco()) {
+        try {
+          const result = await supabaseClient.from(TABELA_AVALIACOES).insert([payload]).select();
+          if (result.error) throw result.error;
+          salvoNoBanco = true;
+          await fetchResultados();
+        } catch (err) {
+          console.error(err);
+          showToast('Erro ao salvar no Supabase: ' + (err.message || err), 'error');
+          if (btn) { btn.disabled = false; btn.textContent = 'Finalizar e Enviar'; }
+          return;
+        }
+      }
+
+      provaFinalizada = true;
+      renderQuestoes();
+
+      const banner = document.getElementById('result-banner');
+      if (banner) {
+        const aprovado = nota >= 6;
+        banner.className = 'rounded-xl p-4 border ' + (aprovado ? 'bg-green-50 border-green-300 text-green-900' : 'bg-amber-50 border-amber-300 text-amber-900');
+        banner.innerHTML =
+          '<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">' +
+            '<div>' +
+              '<p class="font-bold text-base">Avaliação concluída — ' + esc(nome) + '</p>' +
+              '<p class="text-xs sm:text-sm mt-0.5">Você acertou <strong>' + acertos + ' de ' + QUESTOES.length + '</strong> questões.' + (salvoNoBanco ? ' Registro gravado no banco de dados.' : '') + '</p>' +
+            '</div>' +
+            '<div class="text-left sm:text-right">' +
+              '<span class="inline-block px-3 py-1 rounded-lg font-bold text-lg ' + (aprovado ? 'bg-green-600 text-white' : 'bg-amber-600 text-white') + '">Nota: ' + nota.toFixed(1).replace('.', ',') + '</span>' +
+            '</div>' +
+          '</div>';
+        banner.classList.remove('hidden');
+      }
+
+      if (btn) btn.textContent = 'Avaliação Enviada';
+      if (salvoNoBanco) showToast('Avaliação registrada com sucesso!', 'success');
+    }
+
+    // ==================== LEITURA E GESTÃO DE RESULTADOS ====================
+    async function fetchResultados() {
+      if (!exigirBanco()) return;
+      setLoading(true);
+      setDbStatus("Carregando do banco…");
+      try {
+        const result = await supabaseClient
+          .from(TABELA_AVALIACOES)
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (result.error) throw result.error;
+        cacheResultados = result.data || [];
+        updateStats(cacheResultados);
+        filterResultados();
+        setDbStatus("Conectado ao banco · " + new Date().toLocaleTimeString("pt-BR"));
+      } catch (err) {
+        console.error(err);
+        setDbStatus("Erro: " + (err.message || err));
+        showToast('Erro ao carregar resultados: ' + (err.message || err), 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function reloadResultados() {
+      await fetchResultados();
+      if (supabaseClient) showToast('Dados atualizados!', 'success');
+    }
+
+    function updateStats(lista) {
+      const total = lista.length;
+      const aprovados = lista.filter(function(r) { return Number(r.nota) >= 6; }).length;
+      const reprovados = total - aprovados;
+      const media = total > 0
+        ? (lista.reduce(function(acc, r) { return acc + Number(r.nota || 0); }, 0) / total)
+        : 0;
+
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-aprovados').textContent = aprovados;
+      document.getElementById('stat-reprovados').textContent = reprovados;
+      document.getElementById('stat-media').textContent = media.toFixed(1).replace('.', ',');
+    }
+
+    function filterResultados() {
+      const term = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
+      filteredResultados = cacheResultados.filter(function(item) {
+        if (!term) return true;
+        return (item.aluno_nome || '').toLowerCase().includes(term) ||
+               (item.turma || '').toLowerCase().includes(term);
+      });
+      renderResultados();
+    }
+
+    function renderResultados() {
+      const tbody = document.getElementById('table-body');
+      const cards = document.getElementById('cards-body');
+
+      if (filteredResultados.length === 0) {
+        if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="text-center py-10 text-slate-400">Nenhum resultado registrado</td></tr>';
+        if (cards) cards.innerHTML = '<div class="text-center py-10 text-slate-400 text-sm">Nenhum resultado registrado</div>';
+        return;
+      }
+
+      if (tbody) {
+        tbody.innerHTML = filteredResultados.map(function(item) {
+          const nota = Number(item.nota || 0);
+          const badge = nota >= 6 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800';
+          const dataFmt = item.created_at ? new Date(item.created_at).toLocaleString('pt-BR') : '-';
+          return '<tr class="hover:bg-slate-50">' +
+            '<td class="px-4 py-3 font-medium text-slate-800">' + esc(item.aluno_nome) + '</td>' +
+            '<td class="px-4 py-3 text-slate-600">' + esc(item.turma) + '</td>' +
+            '<td class="px-4 py-3">' + esc(item.acertos) + '/' + esc(item.total_questoes || 10) + '</td>' +
+            '<td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ' + badge + '">' + nota.toFixed(1).replace('.', ',') + '</span></td>' +
+            '<td class="px-4 py-3 text-slate-500 text-xs">' + dataFmt + '</td>' +
+            '<td class="px-4 py-3"><button type="button" onclick="deleteResultado(\'' + item.id + '\')" class="text-red-600 hover:text-red-800 text-xs font-medium">Excluir</button></td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      if (cards) {
+        cards.innerHTML = filteredResultados.map(function(item) {
+          const nota = Number(item.nota || 0);
+          const badge = nota >= 6 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800';
+          const dataFmt = item.created_at ? new Date(item.created_at).toLocaleString('pt-BR') : '-';
+          return '<div class="p-4">' +
+            '<div class="flex items-start justify-between gap-2">' +
+              '<div><p class="font-semibold text-sm">' + esc(item.aluno_nome) + '</p><p class="text-xs text-slate-500">' + esc(item.turma) + '</p></div>' +
+              '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ' + badge + '">Nota: ' + nota.toFixed(1).replace('.', ',') + '</span>' +
+            '</div>' +
+            '<p class="text-xs text-slate-500 mt-2">Acertos: ' + esc(item.acertos) + '/' + esc(item.total_questoes || 10) + ' · ' + dataFmt + '</p>' +
+            '<div class="mt-3 pt-2 border-t border-slate-100">' +
+              '<button type="button" onclick="deleteResultado(\'' + item.id + '\')" class="w-full py-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-xs font-medium">Excluir</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+    }
+
+    async function deleteResultado(id) {
+      if (!confirm('Tem certeza que deseja excluir este resultado?')) return;
+      if (!exigirBanco()) return;
+      setLoading(true);
+      try {
+        const result = await supabaseClient.from(TABELA_AVALIACOES).delete().eq('id', id);
+        if (result.error) throw result.error;
+        showToast('Excluído com sucesso!', 'success');
+        await fetchResultados();
+      } catch (err) {
+        console.error(err);
+        showToast('Erro ao excluir: ' + (err.message || err), 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function exportCSV() {
+      if (filteredResultados.length === 0) {
+        showToast('Nenhum dado para exportar', 'error');
+        return;
+      }
+      const headers = ['Aluno', 'Turma', 'Acertos', 'Total Questões', 'Nota', 'Data/Hora'];
+      const rows = filteredResultados.map(function(r) {
+        return [
+          r.aluno_nome,
+          r.turma,
+          r.acertos,
+          r.total_questoes || 10,
+          Number(r.nota || 0).toFixed(1).replace('.', ','),
+          r.created_at ? new Date(r.created_at).toLocaleString('pt-BR') : ''
+        ];
+      });
+      const csv = [headers].concat(rows).map(function(row) {
+        return row.map(function(v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n');
+
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'avaliacao-recuperacao-4bim-eetepa.csv';
+      link.click();
+      showToast('CSV exportado!', 'success');
+    }
+
+    // ==================== NAVEGAÇÃO & MODAL SQL ====================
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(function(btn) {
+        btn.className = 'tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0';
+      });
+      const active = document.getElementById('tab-' + tab);
+      if (active) active.className = 'tab-btn px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-blue-600 text-white whitespace-nowrap shrink-0';
+
+      document.getElementById('view-prova').classList.toggle('hidden', tab !== 'prova');
+      document.getElementById('view-resultados').classList.toggle('hidden', tab !== 'resultados');
+
+      if (tab === 'resultados' && supabaseClient) {
+        fetchResultados();
+      }
+    }
+
+    function toggleSqlModal() {
+      const modal = document.getElementById('sql-modal');
+      if (modal) modal.classList.toggle('hidden');
+    }
+
+    function copySqlSnippet() {
+      const code = document.getElementById('sql-snippet')?.textContent || '';
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(code).then(function() { showToast('SQL copiado!', 'success'); });
+      }
+    }
+
+    // ==================== INIT ====================
+    (async function init() {
+      renderQuestoes();
+      if (!supabaseClient) {
+        const banner = document.getElementById('config-banner');
+        if (banner) banner.classList.remove('hidden');
+        setDbStatus("Configure o config.js (URL e key do Supabase)");
+        return;
+      }
+      await fetchResultados();
+    })();
+  </script>
+</body>
+</html>
