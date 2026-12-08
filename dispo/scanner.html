@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portaria — Leitor</title><link rel="stylesheet" href="styles.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="https://unpkg.com/html5-qrcode"></script></head>
+<body><main class="wrap"><header class="top"><div><div class="brand">CONTROLE DE ACESSO</div><div class="tag">Leitura e validação online</div></div><a href="admin.html">Painel</a></header>
+<section class="card"><h1>Leitor de ingressos</h1><p>Entre com uma conta autorizada da portaria. A câmera exige HTTPS (GitHub Pages já fornece).</p><div class="grid"><div><label>E-mail</label><input id="email" type="email"></div><div><label>Senha</label><input id="password" type="password"></div></div><div class="actions" style="margin-top:14px"><button id="login">Entrar</button><button class="secondary" id="logout">Sair</button></div><div id="status" class="notice">Aguardando autenticação.</div></section>
+<section class="card"><div id="reader"></div><div class="actions" style="margin-top:14px"><button id="start">Iniciar câmera</button><button class="secondary" id="stop">Parar câmera</button></div><div id="result" class="notice">Nenhum QR Code lido.</div></section>
+</main>
+<script>
+const cfg=window.APP_CONFIG||{}, sb=(cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY&&!cfg.SUPABASE_URL.includes('SEU-PROJETO'))?supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY):null;
+const $=id=>document.getElementById(id);let scanner=null,busy=false,last='';
+const msg=(t,kind='')=>{$('status').textContent=t;$('status').className='notice '+kind;};
+$('login').onclick=async()=>{if(!sb)return msg('Configure config.js.','err');const {error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});msg(error?error.message:'Login realizado.',''+(error?'err':'ok'));};
+$('logout').onclick=async()=>{if(sb)await sb.auth.signOut();msg('Sessão encerrada.');};
+$('start').onclick=async()=>{
+ if(!sb)return msg('Configure config.js.','err');
+ const {data:{user}}=await sb.auth.getUser();if(!user)return msg('Faça login antes de iniciar.','err');
+ const {data:profile}=await sb.from('profiles').select('role').eq('id',user.id).single();
+ if(!profile||!['admin','door'].includes(profile.role))return msg('Usuário sem permissão de portaria.','err');
+ try{if(!scanner)scanner=new Html5Qrcode('reader');await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:250}},onScan,()=>{});msg('Câmera ativa. Aponte para o ingresso.','ok');}catch(e){msg('Não foi possível abrir a câmera: '+e,'err');}
+};
+$('stop').onclick=async()=>{if(scanner&&scanner.isScanning)await scanner.stop();msg('Câmera parada.');};
+async function onScan(decoded){
+ if(busy||decoded===last)return;busy=true;last=decoded;$('result').textContent='Validando no servidor...';
+ try{
+  const {data:{session}}=await sb.auth.getSession();
+  const {data,error}=await sb.functions.invoke('validate-ticket',{body:{token:decoded},headers:{Authorization:'Bearer '+session.access_token}});
+  if(error)throw error;
+  const valid=!!data?.valid;
+  $('result').className='notice '+(valid?'ok':'err');
+  $('result').textContent=valid?`ENTRADA LIBERADA — ${data.buyer_name||'Ingresso válido'}`:`ENTRADA NEGADA — ${data?.reason||'Ingresso inválido'}`;
+ }catch(e){$('result').className='notice err';$('result').textContent='Falha na validação: '+e.message;}
+ setTimeout(()=>{busy=false;last='';},1800);
+}
+</script></body></html>

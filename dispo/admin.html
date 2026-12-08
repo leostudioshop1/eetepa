@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administração</title><link rel="stylesheet" href="styles.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script src="config.js"></script></head>
+<body><main class="wrap"><header class="top"><div><div class="brand">PAINEL ADMINISTRATIVO</div><div class="tag">Gestão de solicitações e ingressos</div></div><div class="actions"><a href="index.html">Página pública</a><a href="scanner.html">Leitor</a></div></header>
+<section class="card"><h2>Acesso restrito</h2><p>Entre com um usuário criado no Supabase Auth e cadastrado como administrador na tabela profiles.</p><div class="grid"><div><label>E-mail</label><input id="email" type="email"></div><div><label>Senha</label><input id="password" type="password"></div></div><div class="actions" style="margin-top:14px"><button id="login">Entrar</button><button class="secondary" id="logout">Sair</button><button class="secondary" id="refresh">Atualizar</button></div><div id="msg" class="notice" role="status">Configure config.js para conectar.</div></section>
+<section class="grid"><div class="card"><div class="tag">SOLICITAÇÕES PENDENTES</div><div class="stat" id="pending">—</div></div><div class="card"><div class="tag">INGRESSOS EMITIDOS</div><div class="stat" id="issued">—</div></div><div class="card"><div class="tag">JÁ UTILIZADOS</div><div class="stat" id="used">—</div></div></section>
+<section class="card"><h2>Ingressos recém-emitidos</h2><p>Imprima e entregue cada QR Code ao comprador por canal seguro. O token aparece apenas nesta sessão de emissão.</p><div id="issuedCodes" class="grid"></div></section><section class="card"><h2>Solicitações de compra</h2><p>Confirme somente depois de verificar o recebimento real do pagamento. A emissão é feita no servidor.</p><div style="overflow:auto"><table><thead><tr><th>Protocolo</th><th>Comprador</th><th>Qtd.</th><th>Status</th><th>Ação</th></tr></thead><tbody id="orders"><tr><td colspan="5">Faça login para carregar.</td></tr></tbody></table></div></section>
+<section class="card"><h2>Ingressos emitidos</h2><div style="overflow:auto"><table><thead><tr><th>Ingresso</th><th>Comprador</th><th>Status</th><th>Emitido em</th></tr></thead><tbody id="tickets"><tr><td colspan="4">—</td></tr></tbody></table></div></section>
+</main>
+<script>
+const cfg=window.APP_CONFIG||{}, sb=(cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY&&!cfg.SUPABASE_URL.includes('SEU-PROJETO'))?supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY):null;
+const $=id=>document.getElementById(id), say=(t,err=false)=>{$('msg').textContent=t;$('msg').className='notice'+(err?' err':' ok')};
+async function isAdmin(){if(!sb)return false;const {data:{user}}=await sb.auth.getUser();if(!user)return false;const {data}=await sb.from('profiles').select('role').eq('id',user.id).single();return data?.role==='admin';}
+$('login').onclick=async()=>{if(!sb)return say('Configure config.js.',true);const {error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)return say(error.message,true);if(!(await isAdmin()))return say('Usuário sem papel admin.',true);say('Login realizado.');load();};
+$('logout').onclick=async()=>{if(sb)await sb.auth.signOut();say('Sessão encerrada.');};
+$('refresh').onclick=load;
+async function load(){
+ if(!sb)return say('Configure config.js.',true);
+ if(!(await isAdmin()))return say('Entre com um administrador autorizado.',true);
+ const {data:orders,error}=await sb.from('orders').select('*').order('created_at',{ascending:false}).limit(100);
+ if(error)return say(error.message,true);
+ $('orders').innerHTML=(orders||[]).map(o=>`<tr><td>${o.id}</td><td>${esc(o.buyer_name)}<br><small>${esc(o.buyer_email)}</small></td><td>${o.quantity}</td><td>${o.status}</td><td>${o.status==='pending'?`<button data-id="${o.id}" class="issue">Confirmar pagamento e emitir</button>`:'—'}</td></tr>`).join('')||'<tr><td colspan="5">Nenhuma solicitação.</td></tr>';
+ document.querySelectorAll('.issue').forEach(b=>b.onclick=()=>issue(b.dataset.id));
+ const {data:tickets}=await sb.from('tickets').select('id,buyer_name,status,created_at').order('created_at',{ascending:false}).limit(100);
+ $('tickets').innerHTML=(tickets||[]).map(t=>`<tr><td>${t.id}</td><td>${esc(t.buyer_name)}</td><td>${t.status}</td><td>${new Date(t.created_at).toLocaleString('pt-BR')}</td></tr>`).join('')||'<tr><td colspan="4">Nenhum ingresso.</td></tr>';
+ $('pending').textContent=(orders||[]).filter(x=>x.status==='pending').length;
+ $('issued').textContent=(tickets||[]).length;$('used').textContent=(tickets||[]).filter(x=>x.status==='used').length;
+ say('Dados atualizados.');
+}
+async function issue(order_id){
+ if(!confirm('Você verificou o pagamento recebido e deseja emitir os ingressos?'))return;
+ const {data:{session}}=await sb.auth.getSession();
+ const {data,error}=await sb.functions.invoke('issue-ticket',{body:{order_id},headers:{Authorization:'Bearer '+session.access_token}});
+ if(error){say('Falha na emissão: '+error.message,true);return;}
+ say('Ingressos emitidos. Gere a impressão e entregue os QR Codes em canal privado.');
+ const area=$('issuedCodes'); area.innerHTML='';
+ (data.tickets||[]).forEach((t,i)=>{
+   const card=document.createElement('div');card.className='card';
+   const heading=document.createElement('h3');heading.textContent='Ingresso '+(i+1)+' — '+t.ticket_id;
+   const qr=document.createElement('div');qr.style.background='#fff';qr.style.padding='12px';qr.style.width='fit-content';qr.style.margin='12px auto';
+   const note=document.createElement('p');note.textContent='Apresente este código uma única vez na portaria.';
+   const print=document.createElement('button');print.textContent='Imprimir ingresso';print.onclick=()=>{const w=window.open('','_blank');w.document.write('<html><head><title>Ingresso</title><style>body{font-family:Arial;text-align:center;padding:30px}img{width:260px}</style></head><body><h1>INGRESSO OFICIAL</h1><p>'+t.ticket_id+'</p><div id="q"></div><p>Apresente este QR Code na entrada.</p></body></html>');w.document.close();setTimeout(()=>{const canvas=qr.querySelector('canvas');const img=qr.querySelector('img');const src=canvas?canvas.toDataURL():img?.src;w.document.getElementById('q').innerHTML='<img src="'+src+'">';w.print();},500);};
+   card.append(heading,qr,note,print);area.append(card);new QRCode(qr,{text:t.token,width:220,height:220});
+ });
+ load();
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+</script></body></html>
