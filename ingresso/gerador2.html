@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de QR Code Criptografado - Impressão Térmica</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="config.js"></script>
+    <style>
+        body {
+            background-color: #090d16;
+            color: #e2e8f0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .neon-border {
+            box-shadow: 0 0 15px rgba(16, 185, 129, 0.25);
+        }
+        .qr-box img, .qr-box canvas {
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 6px;
+            border-radius: 4px;
+        }
+
+        /* Estilos exclusivos para Impressora Não Fiscal (58mm / 80mm) */
+        @media print {
+            @page {
+                size: 80mm auto;
+                margin: 2mm;
+            }
+            body {
+                background: #ffffff !important;
+                color: #000000 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #areaImpressao {
+                display: block !important;
+                width: 100% !important;
+            }
+            .ticket-termico {
+                page-break-after: always;
+                break-after: page;
+                width: 100%;
+                max-width: 72mm;
+                margin: 0 auto 8mm auto;
+                padding: 4mm 2mm;
+                border-bottom: 1px dashed #000000;
+                text-align: center;
+                color: #000000 !important;
+                background: #ffffff !important;
+            }
+            .ticket-termico:last-child {
+                page-break-after: auto;
+                break-after: auto;
+            }
+            .ticket-termico * {
+                color: #000000 !important;
+            }
+            .qr-box img, .qr-box canvas {
+                width: 44mm !important;
+                height: 44mm !important;
+                padding: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Cabeçalho -->
+    <header class="no-print border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-10">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <h1 class="text-xl font-bold text-emerald-400 tracking-wide">GERADOR DE CREDENCIAIS QR</h1>
+                <p class="text-xs text-slate-400 font-mono">MAC BASE VINCULADO: <span id="macDisplay" class="text-cyan-400 font-semibold">0017AD00252C</span></p>
+            </div>
+            <a href="validador.html" class="px-4 py-2 rounded-lg bg-cyan-600/20 border border-cyan-500/50 text-cyan-300 hover:bg-cyan-600/30 text-sm font-semibold transition">
+                Ir para Validador (Portaria) &rarr;
+            </a>
+        </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="max-w-6xl mx-auto w-full px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 flex-1">
+        
+        <!-- Formulário de Emissão -->
+        <section class="no-print lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 h-fit neon-border">
+            <h2 class="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+                Emitir Ingressos Criptografados
+            </h2>
+
+            <form id="formGerador" class="space-y-4">
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2">
+                        <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Nome / Prefixo</label>
+                        <input type="text" id="nome" placeholder="Ex: Convidado ou João"
+                            class="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Quantidade *</label>
+                        <input type="number" id="quantidade" value="1" min="1" max="100" required
+                            class="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-emerald-400 font-bold text-center focus:outline-none focus:border-emerald-400">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">CPF / Matrícula / Telefone (Opcional)</label>
+                    <input type="text" id="identificador" placeholder="Ex: 123.456.789-00 ou Lote 01"
+                        class="w-full px-4 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-400">
+                </div>
+
+                <div>
+                    <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Categoria / Setor</label>
+                    <select id="categoria"
+                        class="w-full px-4 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-400">
+                        <option value="Geral">Geral / Pista</option>
+                        <option value="VIP">VIP / Camarote</option>
+                        <option value="Staff">Staff / Organização</option>
+                        <option value="Convidado">Convidado Especial</option>
+                    </select>
+                </div>
+
+                <button type="submit" id="btnGerar"
+                    class="w-full py-3 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold tracking-wide transition shadow-lg shadow-emerald-500/20 cursor-pointer">
+                    GERAR INGRESSO(S)
+                </button>
+            </form>
+
+            <!-- Botão de Impressão Térmica -->
+            <div id="acoesLote" class="hidden mt-6 pt-5 border-t border-slate-800 space-y-3">
+                <button type="button" onclick="window.print()"
+                    class="w-full py-3 px-4 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold tracking-wide transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer">
+                    🖨️ IMPRIMIR EM NÃO FISCAL
+                </button>
+                <p class="text-[11px] text-center text-slate-400">
+                    Configurado para bobina térmica 58mm/80mm (1 ingresso por corte).
+                </p>
+            </div>
+        </section>
+
+        <!-- Área de Visualização / Impressão Térmica dos Ingressos Gerados Agora -->
+        <section class="lg:col-span-7 flex flex-col gap-6">
+            <div id="boxPreview" class="hidden bg-slate-900/90 border border-slate-800 rounded-2xl p-6">
+                <div class="no-print flex items-center justify-between mb-4">
+                    <h2 class="text-lg font-semibold text-emerald-400">Ingressos Prontos para Impressão (<span id="contadorGerados">0</span>)</h2>
+                    <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">
+                        Imprimir Agora
+                    </button>
+                </div>
+
+                <!-- Container que vai para a impressora não fiscal -->
+                <div id="areaImpressao" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+            </div>
+
+            <!-- Listagem dos QR Codes Emitidos no Banco -->
+            <div class="no-print bg-slate-900/90 border border-slate-800 rounded-2xl p-6 flex-1">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-lg font-semibold text-white">Histórico no Supabase</h2>
+                        <p class="text-xs text-slate-400">Clique em "Reimprimir" para carregar um ingresso antigo</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="filtroBusca" placeholder="Buscar nome ou código..."
+                            class="px-3 py-1.5 text-sm rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-cyan-400">
+                        <button type="button" id="btnAtualizar"
+                            class="px-3 py-1.5 text-sm rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer">
+                            Atualizar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-800 text-xs uppercase text-slate-400">
+                                <th class="py-3 px-2">Participante</th>
+                                <th class="py-3 px-2">Ticket</th>
+                                <th class="py-3 px-2">Categoria</th>
+                                <th class="py-3 px-2">Status</th>
+                                <th class="py-3 px-2 text-right">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabelaLista" class="divide-y divide-slate-800/70 text-sm">
+                            <tr>
+                                <td colspan="5" class="py-8 text-center text-slate-500">Carregando registros...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        if (!window.APP_CONFIG) {
+            alert("Erro: Arquivo config.js não encontrado.");
+        }
+
+        const { SUPABASE_URL, SUPABASE_ANON_KEY, MAC_BASE, CRYPTO_SECRET } = window.APP_CONFIG;
+        const NORMALIZED_MAC = MAC_BASE.replace(/[^a-fA-F0-9]/g, '').toUpperCase();
+        document.getElementById('macDisplay').textContent = NORMALIZED_MAC;
+
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        let registrosCache = [];
+
+        function bufferToBase64Url(buffer) {
+            const bytes = new Uint8Array(buffer);
+            let binary = '';
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        async function getCryptoKey() {
+            const enc = new TextEncoder();
+            const keyMaterial = await window.crypto.subtle.importKey(
+                "raw",
+                enc.encode(`${NORMALIZED_MAC}::${CRYPTO_SECRET}`),
+                { name: "PBKDF2" },
+                false,
+                ["deriveKey"]
+            );
+
+            return window.crypto.subtle.deriveKey(
+                {
+                    name: "PBKDF2",
+                    salt: enc.encode(`SALT_${NORMALIZED_MAC}`),
+                    iterations: 100000,
+                    hash: "SHA-256"
+                },
+                keyMaterial,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["encrypt", "decrypt"]
+            );
+        }
+
+        async function gerarTokenCriptografado(payloadObj) {
+            const key = await getCryptoKey();
+            const iv = window.crypto.getRandomValues(new Uint8Array(12));
+            const enc = new TextEncoder();
+            const encodedData = enc.encode(JSON.stringify(payloadObj));
+
+            const ciphertext = await window.crypto.subtle.encrypt(
+                { name: "AES-GCM", iv: iv },
+                key,
+                encodedData
+            );
+
+            return `v1.${bufferToBase64Url(iv)}.${bufferToBase64Url(ciphertext)}`;
+        }
+
+        function gerarCodigoCurto() {
+            const array = new Uint8Array(4);
+            window.crypto.getRandomValues(array);
+            const hex = Array.from(array, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+            return `EVT-${hex}`;
+        }
+
+        // Renderiza lista de tickets no formato cupom não fiscal
+        function renderizarTicketsParaImpressao(listaTickets) {
+            const area = document.getElementById('areaImpressao');
+            area.innerHTML = '';
+
+            listaTickets.forEach((item, index) => {
+                const card = document.createElement('div');
+                card.className = "ticket-termico bg-slate-950 border border-slate-700 rounded-xl p-4 text-center flex flex-col items-center justify-center";
+
+                const dataEmissao = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+                const qrId = `qr-item-${index}-${Date.now()}`;
+
+                card.innerHTML = `
+                    <div class="text-xs font-extrabold uppercase tracking-widest mb-1">CREDENCIAL DE ACESSO</div>
+                    <div class="text-[11px] font-mono mb-2">SETOR: <strong>${item.categoria.toUpperCase()}</strong></div>
+                    <div id="${qrId}" class="qr-box my-1"></div>
+                    <div class="text-sm font-bold mt-2">${item.nome_participante}</div>
+                    <div class="text-xs font-mono font-bold mt-0.5">${item.ticket_code}</div>
+                    <div class="text-[10px] font-mono mt-1 opacity-80">MAC: ${NORMALIZED_MAC} | ${dataEmissao}</div>
+                    <div class="text-[10px] mt-1 font-semibold">USO ÚNICO - APRESENTE NA ENTRADA</div>
+                `;
+
+                area.appendChild(card);
+
+                new QRCode(document.getElementById(qrId), {
+                    text: item.token_criptografado,
+                    width: 170,
+                    height: 170,
+                    colorDark: "#000000",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            });
+
+            document.getElementById('contadorGerados').textContent = listaTickets.length;
+            document.getElementById('boxPreview').classList.remove('hidden');
+            document.getElementById('acoesLote').classList.remove('hidden');
+        }
+
+        // Submissão do formulário em lote
+        document.getElementById('formGerador').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('btnGerar');
+            const nomeBase = document.getElementById('nome').value.trim();
+            const qtd = Math.min(Math.max(parseInt(document.getElementById('quantidade').value, 10) || 1, 1), 100);
+            const identificador = document.getElementById('identificador').value.trim();
+            const categoria = document.getElementById('categoria').value;
+
+            btn.disabled = true;
+            btn.textContent = `GERANDO ${qtd} INGRESSO(S)...`;
+
+            try {
+                const novosRegistros = [];
+
+                for (let i = 1; i <= qtd; i++) {
+                    const ticketCode = gerarCodigoCurto();
+                    const nonceBytes = window.crypto.getRandomValues(new Uint8Array(8));
+                    const nonce = bufferToBase64Url(nonceBytes);
+
+                    let nomeFinal;
+                    if (nomeBase) {
+                        nomeFinal = qtd > 1 ? `${nomeBase} (${i}/${qtd})` : nomeBase;
+                    } else {
+                        nomeFinal = `Participante #${i}`;
+                    }
+
+                    const payload = {
+                        m: NORMALIZED_MAC,
+                        t: ticketCode,
+                        n: nonce,
+                        p: nomeFinal,
+                        c: categoria,
+                        ts: Date.now()
+                    };
+
+                    const tokenCriptografado = await gerarTokenCriptografado(payload);
+
+                    novosRegistros.push({
+                        ticket_code: ticketCode,
+                        token_criptografado: tokenCriptografado,
+                        mac_base: NORMALIZED_MAC,
+                        nome_participante: nomeFinal,
+                        identificador_pessoa: identificador || null,
+                        categoria: categoria,
+                        usado: false,
+                        status: 'ativo'
+                    });
+                }
+
+                // Inserção única em lote no Supabase
+                const { error } = await supabaseClient
+                    .from('qrcodes_evento')
+                    .insert(novosRegistros);
+
+                if (error) throw error;
+
+                renderizarTicketsParaImpressao(novosRegistros);
+                await carregarRegistros();
+
+            } catch (err) {
+                console.error(err);
+                alert("Erro ao gerar ingressos: " + (err.message || err));
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "GERAR INGRESSO(S)";
+            }
+        });
+
+        async function carregarRegistros() {
+            const { data, error } = await supabaseClient
+                .from('qrcodes_evento')
+                .select('*')
+                .order('criado_em', { ascending: false })
+                .limit(100);
+
+            if (error) {
+                document.getElementById('tabelaLista').innerHTML = `
+                    <tr><td colspan="5" class="py-6 text-center text-rose-400">Erro Supabase: ${error.message}</td></tr>`;
+                return;
+            }
+
+            registrosCache = data || [];
+            renderizarTabela(registrosCache);
+        }
+
+        function renderizarTabela(lista) {
+            const tbody = document.getElementById('tabelaLista');
+            if (!lista.length) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-500">Nenhum QR Code emitido ainda.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = lista.map(item => {
+                const badge = item.usado
+                    ? `<span class="px-2 py-0.5 text-xs rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">Utilizado</span>`
+                    : `<span class="px-2 py-0.5 text-xs rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Disponível</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-3 px-2">
+                            <div class="font-medium text-white">${item.nome_participante}</div>
+                            <div class="text-xs text-slate-500">${item.identificador_pessoa || 'Sem documento'}</div>
+                        </td>
+                        <td class="py-3 px-2 font-mono text-xs text-cyan-300">${item.ticket_code}</td>
+                        <td class="py-3 px-2 text-xs text-slate-300">${item.categoria}</td>
+                        <td class="py-3 px-2">${badge}</td>
+                        <td class="py-3 px-2 text-right">
+                            <button onclick='reimprimirUnico(${JSON.stringify(item).replace(/'/g, "&#39;")})'
+                                class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-amber-400 hover:text-slate-950 text-slate-200 font-medium transition cursor-pointer">
+                                Reimprimir
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        window.reimprimirUnico = function(item) {
+            renderizarTicketsParaImpressao([item]);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        document.getElementById('filtroBusca').addEventListener('input', (e) => {
+            const termo = e.target.value.toLowerCase();
+            const filtrados = registrosCache.filter(r =>
+                r.nome_participante.toLowerCase().includes(termo) ||
+                r.ticket_code.toLowerCase().includes(termo) ||
+                (r.identificador_pessoa && r.identificador_pessoa.toLowerCase().includes(termo))
+            );
+            renderizarTabela(filtrados);
+        });
+
+        document.getElementById('btnAtualizar').addEventListener('click', carregarRegistros);
+
+        carregarRegistros();
+    </script>
+</body>
+</html>
